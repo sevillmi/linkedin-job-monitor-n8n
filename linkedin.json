@@ -1,0 +1,200 @@
+{
+  "name": "linkedin",
+  "nodes": [
+    {
+      "parameters": {
+        "url": "https://www.linkedin.com/jobs/search?keywords=Technical%20Support%20Engineer&location=Costa%20Rica&geoId=101739942&trk=public_jobs_jobs-search-bar_search-submit&position=1&pageNum=0",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -32,
+        -32
+      ],
+      "id": "a814582f-e0bd-43fa-80ee-d24f5a5f5437",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "links",
+              "cssSelector": ".base-card__full-link",
+              "returnValue": "attribute",
+              "attribute": "href",
+              "returnArray": true
+            },
+            {
+              "key": "titles",
+              "cssSelector": ".base-search-card__title",
+              "skipSelectors": ".base-search-card__subtitle",
+              "returnArray": true
+            },
+            {
+              "key": "companies",
+              "cssSelector": ".base-search-card__subtitle",
+              "returnArray": true
+            },
+            {
+              "key": "dates",
+              "cssSelector": ".base-search-card__metadata time",
+              "returnValue": "attribute",
+              "attribute": "datetime",
+              "returnArray": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        176,
+        -32
+      ],
+      "id": "66f3f0db-eafd-4bb2-ab8b-617aaa3afb5d",
+      "name": "HTML"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            },
+            {}
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -240,
+        -32
+      ],
+      "id": "5ece9127-3a6a-4c0f-8fdc-32294b647e74",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get the current system date\nconst today = new Date();\n// Create a copy of today's date to calculate the start of the search range\nconst ago = new Date(today);\n// Set the search window to start 20 days ago\nago.setDate(today.getDate() - 20);\n// Full mapping of Spanish month abbreviations to English for the Date constructor\nconst months = {\n    \"ene\": \"jan\", // enero -> january\n    \"feb\": \"feb\", // Identical\n    \"mar\": \"mar\", // Identical\n    \"abr\": \"apr\", // abril -> april\n    \"may\": \"may\", // Identical\n    \"jun\": \"jun\", // Identical\n    \"jul\": \"jul\", // Identical\n    \"ago\": \"aug\", // agosto -> august\n    \"sep\": \"sep\", // Identical\n    \"oct\": \"oct\", // Identical\n    \"nov\": \"nov\", // Identical\n    \"dic\": \"dec\"  // diciembre -> december\n};\nconst { links, titles, companies, dates } = $input.first().json;\n// Initialize an empty array to store the filtered results\nconst data = [];\n\n// Iterate through the keys (indices) of the links array\nfor (const idx of links.keys()) {\n    // Sanitize the date string by removing whitespace and converting to lowercase\n    let clean = dates[idx].trim().toLowerCase();\n    // Split the date string into parts (e.g., \"abr 15\" -> [\"abr\", \"15\"])\n    let splitted = clean.split(\" \");\n    \n    // Check if the month is in our Spanish-to-English translation map\n    if (Object.keys(months).includes(splitted[0])) {\n        // Replace the Spanish month with the English equivalent\n        clean = months[splitted[0]] + \" \" + splitted[1];\n    }\n\n    // Initialize a new Date object using the cleaned string\n    const jobDate = new Date(clean);\n    // Standardize the year to the current search range year\n    jobDate.setFullYear(ago.getFullYear());\n\n    // Filter: Only process items posted within the last 20 days\n    if (jobDate >= ago && jobDate <= today) {\n        \n        // Safety check for the company string, defaulting to empty if null/undefined\n        let rawCompany = companies[idx] || \"\";\n        let companyName = \"\";\n\n        // Attempt to extract the company slug from a LinkedIn-style URL via Regex\n        let companyMatch = rawCompany.match(/\\/company\\/([^?]+)/);\n\n        if (companyMatch && companyMatch[1]) {\n            // Transform the URL slug (e.g., 'acme-corp') into a readable name ('Acme Corp')\n            companyName = companyMatch[1]\n                .replace(/-/g, ' ') // Replace hyphens with spaces\n                .replace(/\\b\\w/g, l => l.toUpperCase()); // Capitalize first letter of each word\n        } else {\n            // Fallback: If not a URL, try to split by newline or return the raw string\n            companyName = rawCompany.split('\\n')[1] || rawCompany;\n        }\n\n        // Push the formatted object into our final data array\n        data.push({\n            title: titles[idx],\n            link: links[idx],\n            company: companyName.trim(), // Ensure no trailing/leading whitespace\n            date: clean,\n        });\n    }\n}\n\n// Return the final list of filtered and formatted job objects\nreturn data;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        384,
+        -32
+      ],
+      "id": "8f57d5b9-b2f0-4049-9373-fb51d5593bac",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "maxItems": 10
+      },
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        592,
+        -32
+      ],
+      "id": "9577cc71-e57a-47d8-a02a-7eb387485c56",
+      "name": "Limit"
+    },
+    {
+      "parameters": {
+        "authentication": "webhook",
+        "content": "={{ $json.ti$json.companytle }}{{ $json.link }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [
+        800,
+        -32
+      ],
+      "id": "4ddbf043-45ef-4334-b089-167d0aed8f75",
+      "name": "Discord",
+      "webhookId": "8c5a2fbf-e199-4cdc-866c-26dd48ca4c91",
+      "credentials": {
+        "discordWebhookApi": {
+          "id": "yp8zaojGWex3zzGV",
+          "name": "Discord Webhook account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTML": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Limit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limit": {
+      "main": [
+        [
+          {
+            "node": "Discord",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "41e77a1c-82c9-4984-b68b-daf0c2328fac",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "8351f7a5df121149db7172dc4893e9100b38dc0ed26bc2f6bc31028817b2fd3f"
+  },
+  "id": "zo9pXLvsLUHatjH2",
+  "tags": []
+}
